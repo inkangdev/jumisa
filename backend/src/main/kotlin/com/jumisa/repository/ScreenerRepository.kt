@@ -28,6 +28,8 @@ class ScreenerRepository(private val jdbc: JdbcTemplate) {
         perMax: Double?,
         pbrMax: Double?,
         sector: String?,
+        limit: Int,
+        offset: Int,
     ): List<ScreenerItem> {
         val orderBy = when (sort) {
             "per" -> "u.per ASC NULLS LAST, u.rank ASC"
@@ -65,7 +67,11 @@ class ScreenerRepository(private val jdbc: JdbcTemplate) {
             WHERE u.base_date = (SELECT MAX(base_date) FROM undervalue_score)
             $extraWhere
             ORDER BY $orderBy
+            LIMIT ? OFFSET ?
         """.trimIndent()
+
+        args += limit
+        args += offset
 
         return jdbc.query(sql, { rs, _ ->
             fun dbl(col: String): Double? = rs.getDouble(col).let { if (rs.wasNull()) null else it }

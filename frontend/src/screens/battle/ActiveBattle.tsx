@@ -466,6 +466,14 @@ function TradeTab({ roomId, stocks, portfolio, onTraded }: {
     const maxSellQty = holding?.qty ?? 0;
     const maxQty = type === "buy" ? maxBuyQty : maxSellQty;
 
+    const showAveraging = type === "buy" && !!holding && holding.qty > 0;
+    const newQty = holding ? holding.qty + qty : qty;
+    const newAvgPrice = holding
+      ? Math.round((holding.avgPrice * holding.qty + selected.currentPrice * qty) / newQty)
+      : selected.currentPrice;
+    const newReturnRate = newAvgPrice > 0 ? ((selected.currentPrice - newAvgPrice) / newAvgPrice) * 100 : 0;
+    const newValue = newQty * selected.currentPrice;
+
     const setPct = (pct: number) => {
       const v = Math.max(1, Math.floor(maxQty * pct));
       setQty(v);
@@ -509,6 +517,34 @@ function TradeTab({ roomId, stocks, portfolio, onTraded }: {
             </button>
           ))}
         </div>
+
+        {showAveraging && holding && (
+          <div style={{ background: T.card2, borderRadius: 14, padding: 14, marginBottom: 12, border: `1px solid ${T.border}` }}>
+            <div style={{ fontSize: 11, color: T.sub, marginBottom: 10 }}>물타기 계산기</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 10, color: T.mute, marginBottom: 4 }}>현재 평균 수익률</div>
+                <div style={{ fontSize: 16, fontWeight: 900, fontFamily: T.mono, color: holding.pnlRate >= 0 ? T.green : T.red }}>
+                  {holding.pnlRate >= 0 ? "+" : ""}{holding.pnlRate.toFixed(2)}%
+                </div>
+                <div style={{ fontSize: 11, color: T.sub, fontFamily: T.mono, marginTop: 2 }}>{fmtP(holding.qty * selected.currentPrice)}P</div>
+              </div>
+              <div style={{ color: T.mute, fontSize: 16 }}>→</div>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 10, color: T.mute, marginBottom: 4 }}>물타기 후 예상</div>
+                <div style={{ fontSize: 16, fontWeight: 900, fontFamily: T.mono, color: newReturnRate >= 0 ? T.green : T.red }}>
+                  {newReturnRate >= 0 ? "+" : ""}{newReturnRate.toFixed(2)}%
+                </div>
+                <div style={{ fontSize: 11, color: T.sub, fontFamily: T.mono, marginTop: 2 }}>{fmtP(newValue)}P</div>
+              </div>
+            </div>
+            <div style={{ height: 1, background: T.border, margin: "10px -14px" }} />
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginTop: 10 }}>
+              <span style={{ color: T.mute }}>물타기 후 평균단가</span>
+              <span style={{ color: T.text, fontFamily: T.mono, fontWeight: 700 }}>{fmtP(newAvgPrice)}P</span>
+            </div>
+          </div>
+        )}
 
         <div style={{ background: T.card2, borderRadius: 14, padding: 14, marginBottom: 12, border: `1px solid ${T.border}` }}>
           <div style={{ fontSize: 11, color: T.sub, marginBottom: 8 }}>수량</div>

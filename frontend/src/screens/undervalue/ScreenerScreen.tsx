@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { useTheme } from "../../theme";
 import type { Theme } from "../../theme";
 import { fetchScreener, type ScreenerItem } from "../../api/screener";
@@ -58,38 +58,110 @@ function StockLogo({ code, score }: { code: string; score: number }) {
   );
 }
 
+// --- 상태 관리 ---
+
+type State = {
+  items: ScreenerItem[];
+  loading: boolean;
+  loadingMore: boolean;
+  error: string | null;
+  hasMore: boolean;
+};
+
+type Action =
+  | { type: "fetchStart" }
+  | { type: "fetchDone"; items: ScreenerItem[]; hasMore: boolean }
+  | { type: "fetchError"; error: string }
+  | { type: "moreStart" }
+  | { type: "moreDone"; items: ScreenerItem[]; hasMore: boolean };
+
+function reducer(s: State, a: Action): State {
+  switch (a.type) {
+    case "fetchStart": return { items: [], loading: true, loadingMore: false, error: null, hasMore: false };
+    case "fetchDone":  return { ...s, loading: false, items: a.items, hasMore: a.hasMore };
+    case "fetchError": return { ...s, loading: false, error: a.error };
+    case "moreStart":  return { ...s, loadingMore: true };
+    case "moreDone":   return { ...s, loadingMore: false, items: [...s.items, ...a.items], hasMore: a.hasMore };
+  }
+}
+
+const INIT: State = { items: [], loading: true, loadingMore: false, error: null, hasMore: false };
+
+// --- 컴포넌트 ---
+
 export default function ScreenerScreen() {
   const T = useTheme();
-  const [items, setItems] = useState<ScreenerItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [{ items, loading, loadingMore, error, hasMore }, dispatch] = useReducer(reducer, INIT);
 
   const [perMax, setPerMax] = useState(20);
   const [pbrMax, setPbrMax] = useState(2);
   const [sort, setSort] = useState<Sort>("score");
   const [showFilter, setShowFilter] = useState(false);
 
+  // 슬라이더 debounce (400ms)
+  const [dPerMax, setDPerMax] = useState(20);
+  const [dPbrMax, setDPbrMax] = useState(2);
   useEffect(() => {
-    fetchScreener()
+    const t = setTimeout(() => { setDPerMax(perMax); setDPbrMax(pbrMax); }, 400);
+    return () => clearTimeout(t);
+  }, [perMax, pbrMax]);
+
+  // mutable counters — 렌더와 무관하므로 ref 사용
+  const reqIdRef = useRef(0);
+  const pageRef  = useRef(0);
+
+  // loadMore에서 최신값을 읽기 위한 refs — effect에서만 업데이트
+  const hasMoreRef     = useRef(false);
+  const loadingMoreRef = useRef(false);
+  const sortRef        = useRef(sort);
+  const dPerRef        = useRef(dPerMax);
+  const dPbrRef        = useRef(dPbrMax);
+  useEffect(() => { hasMoreRef.current     = hasMore;     }, [hasMore]);
+  useEffect(() => { loadingMoreRef.current = loadingMore; }, [loadingMore]);
+  useEffect(() => { sortRef.current        = sort;        }, [sort]);
+  useEffect(() => { dPerRef.current        = dPerMax;     }, [dPerMax]);
+  useEffect(() => { dPbrRef.current        = dPbrMax;     }, [dPbrMax]);
+
+  // 필터/정렬 변경 시 초기화 후 재요청
+  useEffect(() => {
+    const id = ++reqIdRef.current;
+    pageRef.current = 0;
+    dispatch({ type: "fetchStart" });
+
+    fetchScreener({ sort, perMax: dPerMax, pbrMax: dPbrMax, page: 0 }).then((r) => {
+      if (reqIdRef.current !== id) return;
+      if (r.ok) dispatch({ type: "fetchDone", items: r.data.items, hasMore: r.data.hasNext });
+      else      dispatch({ type: "fetchError", error: r.error });
+    });
+  }, [sort, dPerMax, dPbrMax]);
+
+  // 다음 페이지 로드 — refs로 최신값 읽으므로 deps 불필요 (stable)
+  const loadMore = useCallback(() => {
+    if (loadingMoreRef.current || !hasMoreRef.current) return;
+    const nextPage = pageRef.current + 1;
+    pageRef.current = nextPage;
+    loadingMoreRef.current = true; // 이중 호출 즉시 차단
+    dispatch({ type: "moreStart" });
+
+    fetchScreener({ sort: sortRef.current, perMax: dPerRef.current, pbrMax: dPbrRef.current, page: nextPage })
       .then((r) => {
-        if (r.ok) setItems(r.data.items);
-        else setError(r.error);
-      })
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
+        if (r.ok) dispatch({ type: "moreDone", items: r.data.items, hasMore: r.data.hasNext });
+        else      loadingMoreRef.current = false;
+      });
   }, []);
 
-  const filtered = items
-    .filter(
-      (s) =>
-        (s.per == null || s.per <= perMax) &&
-        (s.pbr == null || s.pbr <= pbrMax)
-    )
-    .sort((a, b) => {
-      if (sort === "score") return (b.totalScore ?? 0) - (a.totalScore ?? 0);
-      if (sort === "per") return (a.per ?? 999) - (b.per ?? 999);
-      return (a.pbr ?? 999) - (b.pbr ?? 999);
-    });
+  // 스크롤 바닥 감지 sentinel — loadMore가 stable이므로 한 번만 등록
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el) return;
+    const obs = new IntersectionObserver(
+      ([entry]) => { if (entry.isIntersecting) loadMore(); },
+      { rootMargin: "120px" },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [loadMore]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
@@ -99,7 +171,7 @@ export default function ScreenerScreen() {
           <div>
             <div style={{ fontSize: 17, fontWeight: 900, color: T.text }}>저평가 스크리너</div>
             <div style={{ fontSize: 11, color: T.sub }}>
-              {loading ? "불러오는 중..." : `${filtered.length}개 종목`}
+              {loading ? "불러오는 중..." : `${items.length}개 종목${hasMore ? "+" : ""}`}
             </div>
           </div>
           <button
@@ -192,7 +264,7 @@ export default function ScreenerScreen() {
         {error && (
           <div style={{ textAlign: "center", paddingTop: 60, color: T.red, fontSize: 14 }}>{error}</div>
         )}
-        {!loading && !error && filtered.length === 0 && (
+        {!loading && !error && items.length === 0 && (
           <div style={{ textAlign: "center", paddingTop: 60 }}>
             <div style={{ fontSize: 40, marginBottom: 12 }}>📊</div>
             <div style={{ color: T.sub, fontSize: 14 }}>조건에 맞는 종목이 없어요</div>
@@ -201,7 +273,7 @@ export default function ScreenerScreen() {
             </div>
           </div>
         )}
-        {!loading && !error && filtered.map((s, i) => {
+        {!loading && !error && items.map((s, i) => {
           const score = s.totalScore ?? 0;
           return (
             <div key={s.stockCode}>
@@ -246,12 +318,25 @@ export default function ScreenerScreen() {
                   ☆
                 </button>
               </div>
-              {i < filtered.length - 1 && (
+              {i < items.length - 1 && (
                 <div style={{ height: 1, background: T.border }} />
               )}
             </div>
           );
         })}
+
+        {/* 무한스크롤 sentinel */}
+        <div ref={sentinelRef} style={{ height: 1 }} />
+        {loadingMore && (
+          <div style={{ textAlign: "center", padding: "16px 0", color: T.sub, fontSize: 13 }}>
+            불러오는 중...
+          </div>
+        )}
+        {!hasMore && items.length > 0 && !loading && (
+          <div style={{ textAlign: "center", padding: "16px 0", color: T.mute, fontSize: 12 }}>
+            총 {items.length}개 종목
+          </div>
+        )}
       </div>
     </div>
   );

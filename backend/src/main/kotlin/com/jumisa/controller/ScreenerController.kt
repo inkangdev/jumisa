@@ -24,10 +24,13 @@ class ScreenerController(
         @RequestParam(required = false) perMax: Double?,
         @RequestParam(required = false) pbrMax: Double?,
         @RequestParam(required = false) sector: String?,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "30") size: Int,
     ): ScreenerResponse {
-        val items   = repo.findAll(sort, perMax, pbrMax, sector)
-        val sectors = repo.findSectors()
-        return ScreenerResponse(items, sectors, items.size)
+        val items   = repo.findAll(sort, perMax, pbrMax, sector, size + 1, page * size)
+        val hasNext = items.size > size
+        val sectors = if (page == 0) repo.findSectors() else emptyList()
+        return ScreenerResponse(items.take(size), sectors, hasNext)
     }
 
     @GetMapping("/{stockCode}")

@@ -16,7 +16,7 @@ data class ScreenerItem(
 data class ScreenerResponse(
     val items: List<ScreenerItem>,
     val sectors: List<String>,
-    val totalCount: Int,
+    val hasNext: Boolean,
 )
 
 data class StockDetail(

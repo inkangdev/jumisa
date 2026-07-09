@@ -16,7 +16,7 @@ export type ScreenerItem = {
 export type ScreenerResponse = {
   items: ScreenerItem[];
   sectors: string[];
-  totalCount: number;
+  hasNext: boolean;
 };
 
 export type ScreenerSort = "score" | "per" | "pbr";
@@ -26,6 +26,8 @@ export type ScreenerParams = {
   perMax?: number;
   pbrMax?: number;
   sector?: string;
+  page?: number;
+  size?: number;
 };
 
 export type StockDetail = ScreenerItem;
@@ -49,6 +51,8 @@ export async function fetchScreener(params: ScreenerParams = {}): Promise<Result
     if (params.perMax != null) qs.set("perMax", String(params.perMax));
     if (params.pbrMax != null) qs.set("pbrMax", String(params.pbrMax));
     if (params.sector)         qs.set("sector", params.sector);
+    if (params.page  != null)  qs.set("page",   String(params.page));
+    if (params.size  != null)  qs.set("size",   String(params.size));
 
     const res = await fetch(`/api/screener?${qs}`, { credentials: "include" });
     const data = await res.json().catch(() => null);
