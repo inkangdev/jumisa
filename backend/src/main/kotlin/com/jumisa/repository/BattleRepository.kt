@@ -290,6 +290,14 @@ class BattleRepository(private val jdbc: JdbcTemplate) {
             stockCode,
         ).firstOrNull()
 
+    /** 특정 시각(asOf) 기준 가장 최근 시세. 종료된 대결의 최종 순위를 endsAt 시점 가격으로 고정할 때 사용. */
+    fun findPriceAsOf(stockCode: String, asOf: Instant): Int? =
+        jdbc.query(
+            "select current_price from stock_price_snapshot where stock_code = ? and snapshot_at <= ? order by snapshot_at desc limit 1",
+            { rs, _ -> rs.getInt("current_price") },
+            stockCode, Timestamp.from(asOf),
+        ).firstOrNull()
+
     fun findStockName(stockCode: String): String? =
         jdbc.query(
             "select name from stock where stock_code = ?",

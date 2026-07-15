@@ -108,7 +108,7 @@ class BattleService(
         return repo.findParticipantsByRoom(roomId).map { p ->
             val holdings = repo.findHoldingsByParticipant(p.id)
             val stockValue = holdings.sumOf { h ->
-                (repo.findLatestPrice(h.stockCode) ?: h.avgPrice).toLong() * h.qty
+                (priceOf(room, h.stockCode) ?: h.avgPrice).toLong() * h.qty
             }
             val totalAsset = p.points + stockValue
             val returnRate = (totalAsset - room.startPoints).toDouble() / room.startPoints * 100.0
@@ -118,20 +118,29 @@ class BattleService(
     }
 
     fun getMyPortfolio(memberId: Long, roomId: Long): MyPortfolioDto {
+        val room = repo.findRoomById(roomId) ?: error("대결방을 찾을 수 없습니다")
         val participant = repo.findParticipant(roomId, memberId) ?: error("참가자가 아닙니다")
-        return portfolioOf(participant)
+        return portfolioOf(room, participant)
     }
 
     /** 같은 방 다른 참가자(봇 포함)의 포트폴리오. 요청자도 그 방 참가자여야 조회 가능. */
     fun getParticipantPortfolio(viewerId: Long, roomId: Long, targetMemberId: Long): MyPortfolioDto {
+        val room = repo.findRoomById(roomId) ?: error("대결방을 찾을 수 없습니다")
         require(repo.findParticipant(roomId, viewerId) != null) { "대결 참가자만 볼 수 있습니다" }
         val target = repo.findParticipant(roomId, targetMemberId) ?: error("참가자가 아닙니다")
-        return portfolioOf(target)
+        return portfolioOf(room, target)
     }
 
-    private fun portfolioOf(participant: BattleParticipantRow): MyPortfolioDto {
+    /** 대결 종료(finished) 후에는 endsAt 시점 시세로 고정, 진행 중이면 최신 시세. */
+    private fun priceOf(room: BattleRoomRow, stockCode: String): Int? {
+        val endsAt = room.endsAt
+        return if (room.status == "finished" && endsAt != null) repo.findPriceAsOf(stockCode, endsAt)
+        else repo.findLatestPrice(stockCode)
+    }
+
+    private fun portfolioOf(room: BattleRoomRow, participant: BattleParticipantRow): MyPortfolioDto {
         val holdings = repo.findHoldingsByParticipant(participant.id).map { h ->
-            val cur = repo.findLatestPrice(h.stockCode) ?: h.avgPrice
+            val cur = priceOf(room, h.stockCode) ?: h.avgPrice
             val pnlRate = if (h.avgPrice == 0) 0.0 else (cur - h.avgPrice).toDouble() / h.avgPrice * 100.0
             HoldingDto(h.stockCode, repo.findStockName(h.stockCode) ?: h.stockCode, h.qty, h.avgPrice, cur, pnlRate)
         }

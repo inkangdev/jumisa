@@ -139,8 +139,8 @@ export default function ActiveBattle({ roomId, user, onBack }: Props) {
 
       {/* Tab Content */}
       <div style={{ flex: 1, overflowY: "auto", padding: "10px 16px 16px" }}>
-        {tab === "rank" && <RankTab ranking={ranking} myUsername={user.username} roomId={roomId} />}
-        {tab === "my" && <MyTab portfolio={portfolio} onGoTrade={() => setTab("trade")} />}
+        {tab === "rank" && <RankTab ranking={ranking} myUsername={user.username} roomId={roomId} roomStatus={roomStatus} />}
+        {tab === "my" && <MyTab portfolio={portfolio} roomStatus={roomStatus} onGoTrade={() => setTab("trade")} />}
         {tab === "trade" && <TradeTab roomId={roomId} stocks={stocks} portfolio={portfolio} onTraded={fetchData} />}
       </div>
     </div>
@@ -149,9 +149,9 @@ export default function ActiveBattle({ roomId, user, onBack }: Props) {
 
 type PortfolioState = MyPortfolio | "loading" | "error" | undefined;
 
-function AnimatedRankRow({ p, i, myUsername, expanded, portfolio, onToggle }: {
+function AnimatedRankRow({ p, i, myUsername, expanded, portfolio, roomStatus, onToggle }: {
   p: RankingEntry; i: number; myUsername: string;
-  expanded: boolean; portfolio: PortfolioState; onToggle: () => void;
+  expanded: boolean; portfolio: PortfolioState; roomStatus: string; onToggle: () => void;
 }) {
   const T = useTheme();
   const animatedRate = useCountUp(p.returnRate);
@@ -182,12 +182,12 @@ function AnimatedRankRow({ p, i, myUsername, expanded, portfolio, onToggle }: {
         </div>
         <div style={{ fontSize: 11, color: T.mute, flexShrink: 0, width: 12, textAlign: "center" }}>{expanded ? "▾" : "▸"}</div>
       </div>
-      {expanded && <HoldingsPanel portfolio={portfolio} />}
+      {expanded && <HoldingsPanel portfolio={portfolio} roomStatus={roomStatus} />}
     </div>
   );
 }
 
-function HoldingsPanel({ portfolio }: { portfolio: PortfolioState }) {
+function HoldingsPanel({ portfolio, roomStatus }: { portfolio: PortfolioState; roomStatus: string }) {
   const T = useTheme();
   if (portfolio === undefined || portfolio === "loading")
     return <div style={{ background: T.bg, border: `1px solid ${T.accent}`, borderTop: "none", borderRadius: "0 0 14px 14px", padding: "10px 14px", fontSize: 12, color: T.sub }}>보유 종목 불러오는 중…</div>;
@@ -195,6 +195,7 @@ function HoldingsPanel({ portfolio }: { portfolio: PortfolioState }) {
     return <div style={{ background: T.bg, border: `1px solid ${T.accent}`, borderTop: "none", borderRadius: "0 0 14px 14px", padding: "10px 14px", fontSize: 12, color: T.red }}>불러오지 못했습니다</div>;
 
   const stockValue = portfolio.holdings.reduce((s, h) => s + h.currentPrice * h.qty, 0);
+  const curLabel = roomStatus === "finished" ? "종료 시점" : "현재";
   return (
     <div style={{ background: T.bg, border: `1px solid ${T.accent}`, borderTop: "none", borderRadius: "0 0 14px 14px", padding: "10px 14px" }}>
       <div style={{ fontSize: 11, color: T.sub, marginBottom: 6 }}>현금 {fmtP(portfolio.cash)}P · 주식 {fmtP(stockValue)}P</div>
@@ -207,7 +208,7 @@ function HoldingsPanel({ portfolio }: { portfolio: PortfolioState }) {
             <div key={h.stockCode} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "7px 0", borderTop: `1px solid ${T.border}` }}>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: T.text }}>{h.stockName}</div>
-                <div style={{ fontSize: 10, color: T.sub }}>{h.qty}주 · 평균 {fmtP(h.avgPrice)}P → 현재 {fmtP(h.currentPrice)}P</div>
+                <div style={{ fontSize: 10, color: T.sub }}>{h.qty}주 · 평균 {fmtP(h.avgPrice)}P → {curLabel} {fmtP(h.currentPrice)}P</div>
               </div>
               <div style={{ textAlign: "right", flexShrink: 0 }}>
                 <div style={{ fontSize: 13, fontWeight: 800, color: pp ? T.green : T.red }}>{pp ? "+" : ""}{h.pnlRate.toFixed(2)}%</div>
@@ -353,7 +354,7 @@ function RaceTrack({ ranking, myUsername }: { ranking: RankingEntry[]; myUsernam
   );
 }
 
-function RankTab({ ranking, myUsername, roomId }: { ranking: RankingEntry[]; myUsername: string; roomId: number }) {
+function RankTab({ ranking, myUsername, roomId, roomStatus }: { ranking: RankingEntry[]; myUsername: string; roomId: number; roomStatus: string }) {
   const T = useTheme();
   const [openId, setOpenId] = useState<number | null>(null);
   const [cache, setCache] = useState<Record<number, PortfolioState>>({});
@@ -376,6 +377,7 @@ function RankTab({ ranking, myUsername, roomId }: { ranking: RankingEntry[]; myU
           p={p} i={i} myUsername={myUsername}
           expanded={openId === p.memberId}
           portfolio={cache[p.memberId]}
+          roomStatus={roomStatus}
           onToggle={() => toggle(p.memberId)}
         />
       ))}
@@ -383,10 +385,11 @@ function RankTab({ ranking, myUsername, roomId }: { ranking: RankingEntry[]; myU
   );
 }
 
-function MyTab({ portfolio, onGoTrade }: { portfolio: MyPortfolio | null; onGoTrade: () => void }) {
+function MyTab({ portfolio, roomStatus, onGoTrade }: { portfolio: MyPortfolio | null; roomStatus: string; onGoTrade: () => void }) {
   const T = useTheme();
   if (!portfolio) return <div style={{ color: T.sub, fontSize: 13 }}>데이터를 불러오는 중...</div>;
   const stockValue = portfolio.holdings.reduce((s, h) => s + h.currentPrice * h.qty, 0);
+  const curLabel = roomStatus === "finished" ? "종료 시점" : "현재";
 
   return (
     <div>
@@ -422,7 +425,7 @@ function MyTab({ portfolio, onGoTrade }: { portfolio: MyPortfolio | null; onGoTr
                   <div style={{ fontSize: 11, color: T.sub, fontFamily: T.mono }}>{fmtP(h.currentPrice * h.qty)}P</div>
                 </div>
               </div>
-              <div style={{ fontSize: 11, color: T.mute }}>평균 {fmtP(h.avgPrice)}P · 현재 {fmtP(h.currentPrice)}P</div>
+              <div style={{ fontSize: 11, color: T.mute }}>평균 {fmtP(h.avgPrice)}P · {curLabel} {fmtP(h.currentPrice)}P</div>
             </div>
           );
         })
