@@ -89,7 +89,7 @@ class BatchScheduler(
         jobLauncher.run(marketIndexJob, params)
     }
 
-    /** 저평가 점수 산출/적재: 1시간마다(매시 정각). PER30% + PBR30% + EV/EBITDA25% + 성장률15%. */
+    /** 저평가 점수 산출/적재: 1시간마다(매시 정각). PER25% + PBR25% + EV/EBITDA20% + 성장률15% + 모멘텀15%. */
     @Scheduled(cron = "0 0 * * * *", zone = "Asia/Seoul")
     fun runUndervalueScore() {
         val params = JobParametersBuilder().addLong("runAt", System.currentTimeMillis()).toJobParameters()

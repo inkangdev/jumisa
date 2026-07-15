@@ -14,7 +14,7 @@ import org.springframework.transaction.PlatformTransactionManager
 
 /**
  * undervalueScoreJob: 저평가 점수 산출 + undervalue_score 적재 (1시간 주기, BatchScheduler).
- * 점수 = PER 30% + PBR 30% + EV/EBITDA 25% + 성장률 15% (기능정의서 v1.2).
+ * 점수 = PER 25% + PBR 25% + EV/EBITDA 20% + 성장률 15% + 모멘텀 15% (기능정의서 v1.6).
  * 단일 SQL(UndervalueRepository)로 전 종목 백분위 점수·랭킹을 한 번에 산출/upsert.
  */
 @Configuration

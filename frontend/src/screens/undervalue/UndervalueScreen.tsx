@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTheme } from "../../theme";
 import type { Theme } from "../../theme";
 import { fetchScreener, type ScreenerItem, type ScreenerParams, type ScreenerSort } from "../../api/screener";
@@ -57,26 +57,84 @@ export default function UndervalueScreen() {
   const [items,   setItems]   = useState<ScreenerItem[]>([]);
   const [sectors, setSectors] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [error,   setError]   = useState<string | null>(null);
   const [watched, setWatched] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<ScreenerItem | null>(null);
 
+  // 다음 페이지 로드용 최신값 refs (렌더와 무관하게 loadMore에서 참조)
+  const reqIdRef       = useRef(0);
+  const pageRef        = useRef(0);
+  const hasMoreRef      = useRef(false);
+  const loadingMoreRef = useRef(false);
+  const sortRef   = useRef(sort);
+  const perMaxRef = useRef(perMax);
+  const pbrMaxRef = useRef(pbrMax);
+  const sectorRef = useRef(sector);
+  useEffect(() => { hasMoreRef.current = hasMore; }, [hasMore]);
+  useEffect(() => { loadingMoreRef.current = loadingMore; }, [loadingMore]);
+  useEffect(() => { sortRef.current = sort; }, [sort]);
+  useEffect(() => { perMaxRef.current = perMax; }, [perMax]);
+  useEffect(() => { pbrMaxRef.current = pbrMax; }, [pbrMax]);
+  useEffect(() => { sectorRef.current = sector; }, [sector]);
+
   const load = useCallback(async () => {
+    const id = ++reqIdRef.current;
+    pageRef.current = 0;
     setLoading(true);
     setError(null);
-    const params: ScreenerParams = { sort };
+    const params: ScreenerParams = { sort, page: 0 };
     if (perMax < PER_MAX) params.perMax = perMax;
     if (pbrMax < PBR_MAX) params.pbrMax = pbrMax;
     if (sector)           params.sector = sector;
 
     const res = await fetchScreener(params);
+    if (reqIdRef.current !== id) return; // 필터 변경 중 낡은 응답 무시
     setLoading(false);
     if (!res.ok) { setError(res.error); return; }
     setItems(res.data.items);
     setSectors(res.data.sectors);
+    setHasMore(res.data.hasNext);
   }, [sort, perMax, pbrMax, sector]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { Promise.resolve().then(load); }, [load]);
+
+  // 다음 페이지 로드 — refs로 최신 필터값을 읽으므로 stable(의존성 없음)
+  const loadMore = useCallback(() => {
+    if (loadingMoreRef.current || !hasMoreRef.current) return;
+    const nextPage = pageRef.current + 1;
+    pageRef.current = nextPage;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+
+    const params: ScreenerParams = { sort: sortRef.current, page: nextPage };
+    if (perMaxRef.current < PER_MAX) params.perMax = perMaxRef.current;
+    if (pbrMaxRef.current < PBR_MAX) params.pbrMax = pbrMaxRef.current;
+    if (sectorRef.current)           params.sector = sectorRef.current;
+
+    fetchScreener(params).then((res) => {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+      if (res.ok) {
+        setItems((prev) => [...prev, ...res.data.items]);
+        setHasMore(res.data.hasNext);
+      }
+    });
+  }, []);
+
+  // 스크롤 바닥 감지 sentinel
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el) return;
+    const obs = new IntersectionObserver(
+      ([entry]) => { if (entry.isIntersecting) loadMore(); },
+      { rootMargin: "120px" },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [loadMore]);
 
   useEffect(() => {
     fetchWatchlist().then((r) => {
@@ -89,7 +147,7 @@ export default function UndervalueScreen() {
     if (ok) {
       setWatched((prev) => {
         const next = new Set(prev);
-        isWatched ? next.delete(stockCode) : next.add(stockCode);
+        if (isWatched) next.delete(stockCode); else next.add(stockCode);
         return next;
       });
     }
@@ -112,7 +170,7 @@ export default function UndervalueScreen() {
         onWatchChange={(code, isWatched) => {
           setWatched((prev) => {
             const next = new Set(prev);
-            isWatched ? next.add(code) : next.delete(code);
+            if (isWatched) next.add(code); else next.delete(code);
             return next;
           });
         }}
@@ -210,6 +268,21 @@ export default function UndervalueScreen() {
               onClick={() => setSelected(item)}
             />
           ))
+        )}
+        {!loading && !error && items.length > 0 && (
+          <>
+            <div ref={sentinelRef} style={{ height: 1 }} />
+            {loadingMore && (
+              <div style={{ textAlign: "center", padding: "16px 0", color: T.sub, fontSize: 13 }}>
+                불러오는 중...
+              </div>
+            )}
+            {!hasMore && !loadingMore && (
+              <div style={{ textAlign: "center", padding: "16px 0", color: T.mute, fontSize: 12 }}>
+                총 {items.length}개 종목
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
@@ -318,7 +391,7 @@ function FilterPanel({ sort, onSort, perMax, onPerMax, pbrMax, onPbrMax, sector,
         padding: "10px 12px", borderRadius: 8, background: T.card2,
         fontSize: 11, color: T.sub, lineHeight: 1.7,
       }}>
-        <strong style={{ color: T.text }}>저평가 점수</strong> = PER 30% + PBR 30% + EV/EBITDA 25% + 성장률 15%<br />
+        <strong style={{ color: T.text }}>저평가 점수</strong> = PER 25% + PBR 25% + EV/EBITDA 20% + 성장률 15% + 추세 15%<br />
         시장 전체 대비 상대 순위 0~100점 · 높을수록 저평가
       </div>
     </div>
